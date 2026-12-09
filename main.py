@@ -121,39 +121,58 @@ def _reduce_by_weight(items, W):
 
 
 def solve_case(items, W):
-    """items: list of (weight, value). Returns the maximum total value."""
+    """items: list of (weight, value). Returns the maximum total value.
+
+    RULES.txt guarantees 1 <= weight <= 10**12 and 0 <= value <= 10**9,
+    but zero-weight items are still handled defensively (a w == 0 item of
+    positive value is always taken: it costs no capacity).
+    """
     # Items heavier than W can never be used; value-0 items never raise the
     # answer. Dropping both is safe and shrinks every method below.
     usable = [(w, v) for w, v in items if w <= W and v > 0]
+    # Zero-weight items of positive value are always taken.
+    base = 0
+    positive = []
+    for w, v in usable:
+        if w == 0:
+            base += v
+        else:
+            positive.append((w, v))
+    usable = positive
     n = len(usable)
     if n == 0:
-        return 0
+        return base
     total_w = 0
     total_v = 0
     for w, v in usable:
         total_w += w
         total_v += v
     if total_w <= W:
-        return total_v
+        return base + total_v
     # Collapse duplicate weights (keeps the optimum, shrinks n a lot when
     # many items share a weight), then re-derive the totals.
     usable = _reduce_by_weight(usable, W)
     n = len(usable)
+    total_w = 0
     total_v = 0
-    for _, v in usable:
+    for w, v in usable:
+        total_w += w
         total_v += v
+    # Dropping items can only shrink the total weight: re-check all-fit.
+    if total_w <= W:
+        return base + total_v
     if n <= 30:
-        return _meet_in_the_middle(usable, W)
+        return base + _meet_in_the_middle(usable, W)
     # Both DP costs are bounded on any case the rules allow: the rules
     # guarantee n*W <= 2_000_000 or n*total_v <= 2_000_000 (or a case
     # above). Pick the cheaper DP; fall back to the frontier otherwise.
     cost_w = n * W
     cost_v = n * total_v
     if W <= total_v and cost_w <= 4_000_000:
-        return _weight_dp(usable, W)
+        return base + _weight_dp(usable, W)
     if cost_v <= 4_000_000:
-        return _value_dp(usable, W, total_v)
-    return _pareto_dp(usable, W)
+        return base + _value_dp(usable, W, total_v)
+    return base + _pareto_dp(usable, W)
 
 
 def solve_all(numbers):
@@ -177,19 +196,24 @@ def solve_all(numbers):
 def main(argv):
     if len(argv) >= 3:
         in_path, out_path = argv[1], argv[2]
-    else:
-        names = os.listdir("/input")
-        in_name = None
-        for name in names:
-            if name.endswith(".in"):
-                in_name = name
-                break
-        if in_name is None:
-            in_name = names[0]
-        in_path = os.path.join("/input", in_name)
-        stem = in_name[:-3] if in_name.endswith(".in") else in_name
-        out_path = os.path.join("/output", stem + ".out")
-        os.makedirs("/output", exist_ok=True)
+        _run_one(in_path, out_path)
+        return
+    # The grader mounts exactly one batch in /input, but process every
+    # .in file present (sorted) so no batch is ever silently skipped.
+    try:
+        names = sorted(n for n in os.listdir("/input") if n.endswith(".in"))
+    except FileNotFoundError:
+        names = []
+    if not names:
+        return
+    os.makedirs("/output", exist_ok=True)
+    for in_name in names:
+        stem = in_name[:-3]
+        _run_one(os.path.join("/input", in_name),
+                 os.path.join("/output", stem + ".out"))
+
+
+def _run_one(in_path, out_path):
     with open(in_path, "rb") as fh:
         data = fh.read()
     numbers = list(map(int, data.split()))
